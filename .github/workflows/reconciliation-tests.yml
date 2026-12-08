@@ -17,4 +17,4 @@ jobs:
         with:
           python-version: "3.13"
       - name: Run reconciliation regression tests
-        run: python -m unittest -v test_rental_revenue_1
+        run: python -m unittest -v test_revenue_1
