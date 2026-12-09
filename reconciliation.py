@@ -80,30 +80,35 @@ def combine_export_batches(transactions: list[Transaction]) -> list[Transaction]
 
 
 def transaction_details(t):
-    return (t.booking_id, t.property_id, t.posted_at, t.transaction_type, t.amount)
-def resolve_duplicate_transaction(rows):
+    return (t.booking_id, t.property_id,
+            t.posted_at, t.transaction_type, t.amount)
+
+
+def resolve_duplicate_transactions(rows):
     seen = {}
     for t in rows:
         if not t.transaction_id:
             raise ValueError("Missing ID")
+
         old = seen.get(t.transaction_id)
         if old is None:
             seen[t.transaction_id] = t
             yield t
         elif transaction_details(old) != transaction_details(t):
-            raise ValueError("Conflicting transactions")
+            raise ValueError("Conflicting transaction")
+
 
 def process_during_import(path):
-    return list(resolve_duplicate_transaction(iter_transactions(path)))
+    return list(resolve_duplicate_transactions(
+        iter_transactions(path)))
+
 def process_after_combining(path):
     rows = read_transactions(path)
-    return list(resolve_duplicate_transaction(rows))
+    return list(resolve_duplicate_transactions(rows))
 
 def run(input_path):
-    return net_revenue_by_property_month(process_during_import(input_path))
-
-
-
+    transactions = process_after_combining(input_path)
+    return net_revenue_by_property_month(transactions)
 
 
 def net_revenue_by_property_month(
