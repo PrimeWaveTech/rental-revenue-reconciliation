@@ -79,23 +79,35 @@ def combine_export_batches(transactions: list[Transaction]) -> list[Transaction]
     return list(transactions)
 
 
-def drop_same_batch_duplicate_refunds(transactions: list[Transaction]) -> list[Transaction]:
-    seen: set[tuple[str, str, Decimal]] = set()
-    kept = []
-    for txn in transactions:
-        if txn.is_refund:
-            key = (txn.export_batch_id, txn.booking_id, txn.amount)
-            if key in seen:
-                continue
-            seen.add(key)
-        kept.append(txn)
-    return kept
+def transaction_details(t):
+    return (t.booking_id, t.property_id,
+            t.posted_at, t.transaction_type, t.amount)
 
 
-def run(input_path: Path) -> dict[tuple[str, str], Decimal]:
-    transactions = read_transactions(input_path)
-    transactions = combine_export_batches(transactions)
-    transactions = drop_same_batch_duplicate_refunds(transactions)
+def resolve_duplicate_transactions(rows):
+    seen = {}
+    for t in rows:
+        if not t.transaction_id:
+            raise ValueError("Missing ID")
+
+        old = seen.get(t.transaction_id)
+        if old is None:
+            seen[t.transaction_id] = t
+            yield t
+        elif transaction_details(old) != transaction_details(t):
+            raise ValueError("Conflicting transaction")
+
+
+def process_during_import(path):
+    return list(resolve_duplicate_transactions(
+        iter_transactions(path)))
+
+def process_after_combining(path):
+    rows = read_transactions(path)
+    return list(resolve_duplicate_transactions(rows))
+
+def run(input_path):
+    transactions = process_after_combining(input_path)
     return net_revenue_by_property_month(transactions)
 
 
