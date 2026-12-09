@@ -1,12 +1,9 @@
 name: Rental revenue regression tests
-
 on:
   pull_request:
     branches: [main]
-
 permissions:
   contents: read
-
 jobs:
   reconciliation:
     runs-on: ubuntu-latest
@@ -15,5 +12,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Run reconciliation regression tests
+      - name: run reconciliation regression tests
         run: python -m unittest -v test_rental_revenue_1
