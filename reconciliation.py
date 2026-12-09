@@ -5,7 +5,6 @@ import argparse
 import csv
 import sys
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -15,8 +14,8 @@ REQUIRED_COLUMNS = (
     "export_batch_id", "transaction_id", "booking_id", "property_id",
     "posted_at", "transaction_type", "amount",
 )
-DEFAULT_INPUT = Path(__file__).resolve().parent / "booking_transactions.csv"
 CENT = Decimal("0.01")
+DEFAULT_INPUT = Path(__file__).resolve().parent / "booking_transactions.csv"
 
 
 @dataclass(frozen=True)
@@ -50,15 +49,16 @@ def parse_amount(raw: str) -> Decimal:
     return value
 
 
-def iter_transactions(path: Path) -> Iterator[Transaction]:
+def read_transactions(path: Path) -> list[Transaction]:
+    transactions = []
     with path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
-        missing = [field for field in REQUIRED_COLUMNS if field not in (reader.fieldnames or [])]
+        missing = [column for column in REQUIRED_COLUMNS if column not in (reader.fieldnames or [])]
         if missing:
             raise ValueError(f"{path.name}: missing required columns {missing}")
         for line_number, row in enumerate(reader, start=2):
             try:
-                yield Transaction(
+                transactions.append(Transaction(
                     export_batch_id=row["export_batch_id"].strip(),
                     transaction_id=row["transaction_id"].strip(),
                     booking_id=row["booking_id"].strip(),
@@ -66,17 +66,14 @@ def iter_transactions(path: Path) -> Iterator[Transaction]:
                     posted_at=datetime.fromisoformat(row["posted_at"].strip()),
                     transaction_type=row["transaction_type"].strip().lower(),
                     amount=parse_amount(row["amount"]),
-                )
+                ))
             except (ValueError, TypeError, AttributeError) as exc:
                 raise ValueError(f"{path.name} line {line_number}: {exc}") from exc
-
-
-
-def read_transactions(path: Path) -> list[Transaction]:
-    return list(iter_transactions(path))
+    return transactions
 
 
 def combine_export_batches(transactions: list[Transaction]) -> list[Transaction]:
+    """Baseline behavior: concatenate rows from all batches."""
     return list(transactions)
 
 
@@ -102,7 +99,7 @@ def resolve_duplicate_transactions(rows):
 
 def process_during_import(path):
     return list(resolve_duplicate_transactions(
-        iter_transactions(path)))
+        read_transactions(path)))
 
 
 def process_after_combining(path):
@@ -117,7 +114,7 @@ def run(input_path):
 
 
 def net_revenue_by_property_month(
-    transactions: Iterable[Transaction],
+    transactions: list[Transaction],
 ) -> dict[tuple[str, str], Decimal]:
     totals: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
     for txn in transactions:
@@ -133,22 +130,28 @@ def write_csv(totals: dict[tuple[str, str], Decimal], path: Path) -> None:
             writer.writerow([property_id, month, f"{total.quantize(CENT):.2f}"])
 
 
+def print_report(totals: dict[tuple[str, str], Decimal]) -> None:
+    print(f"{'property_id':<12}{'month':<10}{'net_revenue':>14}")
+    for (property_id, month), total in totals.items():
+        print(f"{property_id:<12}{month:<10}{total.quantize(CENT):>14,.2f}")
+
+
+
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Report net revenue by property and month.")
+    parser = argparse.ArgumentParser(description="Baseline net revenue by property and month.")
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     try:
         totals = run(args.input)
-        if args.output:
-            write_csv(totals, args.output)
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-
-    print(f"{'property_id':<12}{'month':<10}{'net_revenue':>14}")
-    for (property_id, month), total in totals.items():
-        print(f"{property_id:<12}{month:<10}{total.quantize(CENT):>14,.2f}")
+    print_report(totals)
+    if args.output:
+        write_csv(totals, args.output)
     return 0
 
 
